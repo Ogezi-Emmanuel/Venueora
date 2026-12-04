@@ -1,0 +1,452 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'immasund@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 80 && slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$');
+    }
+
+    function isValidRole(role) {
+      return role in ['customer', 'company', 'admin'];
+    }
+
+    function isValidVenueType(vt) {
+      return vt in [
+        'Conference Hall',
+        'Banquet Hall',
+        'Outdoor Garden',
+        'Rooftop',
+        'Studio',
+        'Auditorium',
+        'Community Centre'
+      ];
+    }
+
+    function isValidVenueStatus(status) {
+      return status in ['active', 'inactive'];
+    }
+
+    function isValidEventType(et) {
+      return et in [
+        'Wedding',
+        'Conference',
+        'Birthday',
+        'Corporate Meeting',
+        'Workshop',
+        'Concert',
+        'Other'
+      ];
+    }
+
+    function isValidBookingStatus(status) {
+      return status in ['pending', 'confirmed', 'rejected', 'cancelled'];
+    }
+
+    function isValidUserData(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'role', 'companyName', 'companySlug', 'companyDescription',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 255
+        && isValidRole(data.role)
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 120))
+        && (!('companySlug' in data) || isValidSlug(data.companySlug))
+        && (!('companyDescription' in data) || (data.companyDescription is string && data.companyDescription.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyData(data) {
+      return data.keys().hasAll(['slug', 'ownerId', 'companyName', 'description', 'status', 'isSample', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'ownerId', 'companyName', 'description', 'status', 'isSample', 'createdAt', 'updatedAt'])
+        && isValidSlug(data.slug)
+        && isValidId(data.ownerId)
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+        && data.description is string && data.description.size() <= 400
+        && isValidVenueStatus(data.status)
+        && data.isSample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminData(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 255
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVenueData(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'companyName', 'name', 'venueType', 'location', 'capacity',
+          'basePrice', 'description', 'amenities', 'imageUrl',
+          'status', 'isSample', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'companyName', 'companySlug', 'name', 'venueType', 'location', 'capacity',
+          'basePrice', 'description', 'amenities', 'imageUrl', 'galleryUrls',
+          'status', 'isSample', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120
+        && (!('companySlug' in data) || isValidSlug(data.companySlug))
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && isValidVenueType(data.venueType)
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 240
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 100000
+        && (data.basePrice is int || data.basePrice is float) && data.basePrice >= 0
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && data.amenities is list && data.amenities.size() <= 20
+        && (data.amenities.size() == 0 || (data.amenities[0] is string && data.amenities[0].size() <= 80))
+        && data.imageUrl is string && data.imageUrl.size() <= 300000
+        && (!('galleryUrls' in data) || (
+          data.galleryUrls is list
+          && data.galleryUrls.size() <= 10
+          && (data.galleryUrls.size() == 0 || (data.galleryUrls[0] is string && data.galleryUrls[0].size() <= 2048))
+        ))
+        && isValidVenueStatus(data.status)
+        && data.isSample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookingData(data) {
+      return data.keys().hasAll([
+          'id', 'venueId', 'venueOwnerId', 'userId', 'customerName', 'customerEmail',
+          'eventDate', 'startTime', 'endTime', 'eventType', 'guestCount',
+          'notes', 'status', 'decisionNote', 'createdAt', 'updatedAt', 'history'
+        ])
+        && data.keys().hasOnly([
+          'id', 'venueId', 'venueOwnerId', 'userId', 'customerName', 'customerEmail',
+          'eventDate', 'startTime', 'endTime', 'eventType', 'guestCount',
+          'notes', 'status', 'decisionNote', 'createdAt', 'updatedAt', 'history'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.venueId)
+        && isValidId(data.venueOwnerId)
+        && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 255
+        && data.eventDate is string && data.eventDate.size() == 10 && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^\\d{2}:\\d{2}$')
+        && data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^\\d{2}:\\d{2}$')
+        && isValidEventType(data.eventType)
+        && data.guestCount is int && data.guestCount >= 1 && data.guestCount <= 100000
+        && data.notes is string && data.notes.size() <= 1000
+        && isValidBookingStatus(data.status)
+        && data.decisionNote is string && data.decisionNote.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.history is list && data.history.size() >= 1 && data.history.size() <= 10
+        && data.history[0] is map;
+    }
+
+    function isValidConfirmedSlotData(data) {
+      return data.keys().hasAll(['bookingId', 'venueId', 'venueOwnerId', 'eventDate', 'startTime', 'endTime', 'status', 'createdAt'])
+        && data.keys().hasOnly(['bookingId', 'venueId', 'venueOwnerId', 'eventDate', 'startTime', 'endTime', 'status', 'createdAt'])
+        && isValidId(data.bookingId)
+        && isValidId(data.venueId)
+        && isValidId(data.venueOwnerId)
+        && data.eventDate is string && data.eventDate.size() == 10 && data.eventDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.startTime is string && data.startTime.size() == 5 && data.startTime.matches('^\\d{2}:\\d{2}$')
+        && data.endTime is string && data.endTime.size() == 5 && data.endTime.matches('^\\d{2}:\\d{2}$')
+        && data.status == 'confirmed'
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserData(incoming())
+        && incoming().uid == request.auth.uid
+        && (incoming().role in ['customer', 'company'] || (isAdmin() && incoming().role == 'admin'))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUserData(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId) &&
+            (
+              (existing().role == 'admin' && incoming().role == 'admin') ||
+              (existing().role != 'admin' && incoming().role in ['customer', 'company'])
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'companyName', 'companySlug', 'companyDescription', 'role', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'companyName', 'companySlug', 'companyDescription', 'role', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /companies/{slug} {
+      allow get: if isValidSlug(slug) && (
+        resource == null ||
+        existing().status == 'active' ||
+        (isSignedIn() && ('ownerId' in existing()) && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status == 'active'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidSlug(slug)
+        && isValidCompanyData(incoming())
+        && incoming().slug == slug
+        && incoming().ownerId == request.auth.uid
+        && (!incoming().isSample || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidSlug(slug)
+        && isValidCompanyData(incoming())
+        && incoming().slug == existing().slug
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().ownerId == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'description', 'status', 'updatedAt']);
+      allow delete: if isValidSlug(slug) && (
+        isAdmin() ||
+        (isVerifiedEmail() && existing().ownerId == request.auth.uid)
+      );
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdminData(incoming()) && incoming().uid == adminId && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminId) && isValidAdminData(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    match /venues/{venueId} {
+      allow get: if isValidId(venueId) && (
+        existing().status == 'active' ||
+        (isSignedIn() && ('ownerId' in existing()) && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.status == 'active'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(venueId)
+        && isValidVenueData(incoming())
+        && incoming().id == venueId
+        && incoming().ownerId == request.auth.uid
+        && (!incoming().isSample || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(venueId)
+        && isValidVenueData(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (isAdmin() || (('ownerId' in existing()) && existing().ownerId == request.auth.uid)) &&
+            ('ownerId' in existing()) &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'venueType', 'companyName', 'companySlug', 'location', 'capacity', 'basePrice',
+              'description', 'amenities', 'imageUrl', 'galleryUrls', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            !('ownerId' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerId', 'companyName', 'companySlug', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(venueId) && (
+        isAdmin() ||
+        (isVerifiedEmail() && ('ownerId' in existing()) && existing().ownerId == request.auth.uid)
+      );
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        existing().userId == request.auth.uid ||
+        (('venueOwnerId' in existing()) && existing().venueOwnerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.venueOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedEmail()
+        && isValidId(bookingId)
+        && isValidBookingData(incoming())
+        && incoming().id == bookingId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().status == 'pending' && incoming().decisionNote == '') ||
+          (isAdmin() && (
+            incoming().status == 'pending' ||
+            incoming().status == 'rejected' ||
+            (incoming().status == 'confirmed' && existsAfter(/databases/$(database)/documents/confirmedSlots/$(bookingId)))
+          ))
+        )
+        && exists(/databases/$(database)/documents/venues/$(incoming().venueId))
+        && get(/databases/$(database)/documents/venues/$(incoming().venueId)).data.status == 'active'
+        && (
+          !('ownerId' in get(/databases/$(database)/documents/venues/$(incoming().venueId)).data) ||
+          get(/databases/$(database)/documents/venues/$(incoming().venueId)).data.ownerId == incoming().venueOwnerId
+        );
+      allow update: if isVerifiedEmail()
+        && isValidId(bookingId)
+        && isValidBookingData(incoming())
+        && incoming().id == existing().id
+        && incoming().venueId == existing().venueId
+        && incoming().userId == existing().userId
+        && incoming().customerName == existing().customerName
+        && incoming().customerEmail == existing().customerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status == 'pending' || existing().status == 'confirmed' || isAdmin())
+        && (
+          (
+            isAdmin() &&
+            !('venueOwnerId' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['venueOwnerId', 'updatedAt'])
+          ) ||
+          (
+            ('venueOwnerId' in existing()) &&
+            incoming().venueOwnerId == existing().venueOwnerId &&
+            (
+              (
+                existing().userId == request.auth.uid &&
+                existing().status == 'pending' &&
+                incoming().status == 'cancelled' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'history'])
+              ) ||
+              (
+                (isAdmin() || existing().venueOwnerId == request.auth.uid) &&
+                existing().status == 'pending' &&
+                incoming().status == 'confirmed' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'updatedAt', 'history']) &&
+                existsAfter(/databases/$(database)/documents/confirmedSlots/$(bookingId))
+              ) ||
+              (
+                (isAdmin() || existing().venueOwnerId == request.auth.uid) &&
+                existing().status == 'pending' &&
+                incoming().status == 'rejected' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'updatedAt', 'history'])
+              ) ||
+              (
+                (isAdmin() || existing().venueOwnerId == request.auth.uid) &&
+                (existing().status == 'pending' || existing().status == 'confirmed') &&
+                incoming().status == 'cancelled' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'decisionNote', 'updatedAt', 'history'])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    match /confirmedSlots/{slotId} {
+      allow get: if isValidId(slotId);
+      allow list: if resource.data.status == 'confirmed'
+        || (isSignedIn() && resource.data.venueOwnerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(slotId)
+        && isValidConfirmedSlotData(incoming())
+        && incoming().bookingId == slotId
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(slotId))
+        && getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.status == 'confirmed'
+        && (
+          isAdmin() ||
+          (
+            incoming().venueOwnerId == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/bookings/$(slotId)).data.venueOwnerId == request.auth.uid
+          )
+        );
+      allow update: if isAdmin()
+        && isValidId(slotId)
+        && isValidConfirmedSlotData(incoming())
+        && incoming().bookingId == existing().bookingId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            ('venueOwnerId' in existing()) &&
+            incoming().venueOwnerId == existing().venueOwnerId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['eventDate', 'startTime', 'endTime', 'status'])
+          ) ||
+          (
+            !('venueOwnerId' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['venueOwnerId', 'status'])
+          )
+        );
+      allow delete: if isValidId(slotId) && (
+        isAdmin() ||
+        (isVerifiedEmail() && ('venueOwnerId' in existing()) && existing().venueOwnerId == request.auth.uid)
+      );
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+  }
+}

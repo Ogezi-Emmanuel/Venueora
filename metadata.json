@@ -1,0 +1,6 @@
+{
+  "name": "Venueora",
+  "description": "Find the perfect space. Make every event count. Discover event venues, compare details, and submit reservation requests with Venueora.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
